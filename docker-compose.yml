@@ -1,0 +1,94 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: clipper
+      POSTGRES_PASSWORD: clipper_secret
+      POSTGRES_DB: clipper
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U clipper"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  migrate:
+    image: migrate/migrate:v4.17.0
+    volumes:
+      - ./db/migrations:/migrations
+    command: [
+      "-path", "/migrations",
+      "-database", "postgres://clipper:clipper_secret@postgres:5432/clipper?sslmode=disable",
+      "up"
+    ]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    build:
+      context: .
+      target: api
+    ports:
+      - "8080:8080"
+    environment:
+      SERVER_PORT: "8080"
+      SERVER_MAX_UPLOAD_MB: "2048"
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_USER: clipper
+      DB_PASSWORD: clipper_secret
+      DB_NAME: clipper
+      DB_SSLMODE: disable
+      REDIS_ADDR: redis:6379
+      STORAGE_BASE_PATH: /app/uploads
+    volumes:
+      - uploads:/app/uploads
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  worker:
+    build:
+      context: .
+      target: worker
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_USER: clipper
+      DB_PASSWORD: clipper_secret
+      DB_NAME: clipper
+      DB_SSLMODE: disable
+      REDIS_ADDR: redis:6379
+      STORAGE_BASE_PATH: /app/uploads
+      WORKER_POLL_INTERVAL: 3s
+      WORKER_MAX_CLIPS: "3"
+      TRANSCRIPTION_PROVIDER: ${TRANSCRIPTION_PROVIDER:-mock}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      WHISPER_MODEL: ${WHISPER_MODEL:-whisper-1}
+    volumes:
+      - uploads:/app/uploads
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  uploads:

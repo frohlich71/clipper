@@ -1,0 +1,1 @@
+- [Clipper MVP architecture](project_architecture.md) -- stack decisions, patterns, type conversion conventions, interface contracts

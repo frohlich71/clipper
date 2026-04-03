@@ -1,0 +1,6 @@
+.git
+.env
+.claude
+uploads
+tmp
+*.md
